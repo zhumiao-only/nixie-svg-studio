@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nixie's SVG Studio</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;padding:24px;
+  background:#f5f3f0;color:#292929;
+  font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
+}
+.container{max-width:850px;margin:auto}
+h1{font-size:28px;margin-bottom:6px}
+.sub{color:#888;margin-bottom:25px}
+.card{
+  background:white;padding:20px;
+  border-radius:16px;margin-bottom:18px;
+  box-shadow:0 3px 15px #00000008;
+}
+label{display:block;font-weight:600;margin:14px 0 8px}
+textarea{
+  width:100%;height:230px;padding:14px;
+  border:1px solid #ddd;border-radius:10px;
+  font-family:monospace;font-size:13px;
+  resize:vertical;
+}
+input,select{
+  padding:10px;border:1px solid #ddd;
+  border-radius:8px;font-size:15px;
+}
+button{
+  border:0;border-radius:9px;padding:12px 19px;
+  background:#292929;color:white;
+  font-size:14px;margin:8px 5px 0 0;
+}
+button.secondary{background:#eae7e2;color:#333}
+button:active{opacity:.7}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.row>div{flex:1;min-width:100px}
+.preview{
+  min-height:180px;background:#eee;
+  border-radius:10px;display:flex;
+  align-items:center;justify-content:center;
+  padding:15px;overflow:auto;
+}
+.preview img{max-width:100%;max-height:450px}
+.status{font-size:13px;color:#888;margin-top:10px}
+.footer{text-align:center;color:#aaa;font-size:12px;margin-top:30px}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h1>✦ Nixie's SVG Studio</h1>
+<div class="sub">Your personal SVG to Image Converter</div>
+
+<div class="card">
+<label>① 粘贴 SVG 代码</label>
+<textarea id="svg" placeholder="请将你的 SVG 代码粘贴到这里……"></textarea>
+
+<div class="row">
+<button onclick="preview()">实时预览</button>
+<button class="secondary" onclick="clearAll()">清空</button>
+</div>
+<div class="status" id="status">等待输入 SVG 文件</div>
+</div>
+
+<div class="card">
+<label>② 图片尺寸</label>
+<div class="row">
+<div>
+<label>宽度 (px)</label>
+<input id="width" type="number" value="1200" min="1" max="10000">
+</div>
+<div>
+<label>高度 (px)</label>
+<input id="height" type="number" value="1200" min="1" max="10000">
+</div>
+</div>
+
+<label>背景颜色</label>
+<select id="bg">
+<option value="transparent">透明背景</option>
+<option value="#ffffff">白色</option>
+<option value="#000000">黑色</option>
+<option value="#f5f3f0">米白色</option>
+</select>
+</div>
+
+<div class="card">
+<label>③ 效果预览</label>
+<div class="preview" id="preview">
+<span style="color:#aaa">SVG 预览区域</span>
+</div>
+</div>
+
+<div class="card">
+<label>④ 导出图片</label>
+<button onclick="exportImage('png')">下载 PNG</button>
+<button onclick="exportImage('jpeg')">下载 JPG</button>
+<button class="secondary" onclick="downloadSVG()">下载 SVG 原文件</button>
+<div class="status" id="result"></div>
+</div>
+
+<div class="footer">
+Made with care · Nixie's Personal Studio
+</div>
+
+</div>
+
+<script>
+let svgBlob=null;
+
+function getSVG(){
+  const text=document.getElementById('svg').value.trim();
+  if(!text)throw Error('请先粘贴 SVG 代码');
+
+  const doc=new DOMParser().parseFromString(text,'image/svg+xml');
+  const root=doc.documentElement;
+
+  if(root.localName!=='svg'||doc.querySelector('parsererror'))
+    throw Error('SVG 格式有误，请检查代码');
+
+  root.setAttribute('xmlns','http://www.w3.org/2000/svg');
+
+  return new XMLSerializer().serializeToString(root);
+}
+
+function preview(){
+  try{
+    const svg=getSVG();
+    if(svgBlob)URL.revokeObjectURL(svgBlob);
+    svgBlob=URL.createObjectURL(
+      new Blob([svg],{type:'image/svg+xml;charset=utf-8'})
+    );
+
+    const img=document.createElement('img');
+    img.src=svgBlob;
+    img.alt='SVG preview';
+
+    const box=document.getElementById('preview');
+    box.replaceChildren(img);
+
+    document.getElementById('status').textContent='✓ SVG 加载成功';
+  }catch(e){
+    document.getElementById('status').textContent='⚠ '+e.message;
+  }
+}
+
+function loadImage(svg){
+  return new Promise((resolve,reject)=>{
+    const url=URL.createObjectURL(
+      new Blob([svg],{type:'image/svg+xml;charset=utf-8'})
+    );
+    const img=new Image();
+    img.onload=()=>{URL.revokeObjectURL(url);resolve(img)};
+    img.onerror=()=>{URL.revokeObjectURL(url);reject(Error('图片加载失败'))};
+    img.src=url;
+  });
+}
+
+async function exportImage(format){
+  try{
+    const svg=getSVG();
+    const w=Number(document.getElementById('width').value);
+    const h=Number(document.getElementById('height').value);
+
+    if(!Number.isInteger(w)||!Number.isInteger(h)||
+       w<1||h<1||w>10000||h>10000)
+      throw Error('请输入 1–10000 之间的整数尺寸');
+
+    const img=await loadImage(svg);
+    const canvas=document.createElement('canvas');
+    canvas.width=w;
+    canvas.height=h;
+
+    const ctx=canvas.getContext('2d');
+    const bg=document.getElementById('bg').value;
+
+    if(format==='jpeg'||bg!=='transparent'){
+      ctx.fillStyle=bg==='transparent'?'#ffffff':bg;
+      ctx.fillRect(0,0,w,h);
+    }
+
+    ctx.drawImage(img,0,0,w,h);
+
+    canvas.toBlob(blob=>{
+      if(!blob){
+        document.getElementById('result').textContent='导出失败';
+        return;
+      }
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');
+      a.href=url;
+      a.download='nixie-export.'+ (format==='jpeg'?'jpg':'png');
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+      document.getElementById('result').textContent='✓ 图片已生成，请保存文件';
+    },format==='jpeg'?'image/jpeg':'image/png',0.95);
+
+  }catch(e){
+    document.getElementById('result').textContent='⚠ '+e.message;
+  }
+}
+
+function downloadSVG(){
+  try{
+    const svg=getSVG();
+    const blob=new Blob([svg],{type:'image/svg+xml'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;
+    a.download='nixie-original.svg';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }catch(e){
+    document.getElementById('result').textContent='⚠ '+e.message;
+  }
+}
+
+function clearAll(){
+  document.getElementById('svg').value='';
+  document.getElementById('preview').innerHTML=
+    '<span style="color:#aaa">SVG 预览区域</span>';
+  document.getElementById('status').textContent='等待输入 SVG 文件';
+  document.getElementById('result').textContent='';
+  if(svgBlob)URL.revokeObjectURL(svgBlob);
+  svgBlob=null;
+}
+</script>
+</body>
+</html>
